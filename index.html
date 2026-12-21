@@ -137,10 +137,29 @@ const fmt=s=>{const d=parse(s);return d.getDate()+' '+TH[d.getMonth()]};
 const uid=()=>Math.random().toString(36).slice(2,10);
 async function hash(p){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tt:'+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{return 'plain:'+p}}
 
-const empty=()=>({users:[],projects:[],tasks:[],me:null});
-let db,mem=null;
-function load(){try{const s=localStorage.getItem(KEY);return s?JSON.parse(s):null}catch{return mem}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{mem=db}}
+const MEKEY='team-timeline-me',T=['users','projects','tasks'];
+let db,snap={},saving=Promise.resolve(true);
+// Data lives in Neon via /api/data. Only "who is signed in on this browser" stays in localStorage.
+function loadOld(){try{const s=localStorage.getItem(KEY);return s?JSON.parse(s):null}catch{return null}}
+function snapshot(){snap={};for(const t of T)for(const x of db[t])snap[t+':'+x.id]=JSON.stringify(x)}
+async function fetchAll(){const r=await fetch('/api/data',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+async function api(body){const r=await fetch('/api/data',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return r}
+function flash(m){let f=$('flash');if(!f){f=document.createElement('div');f.id='flash';f.setAttribute('role','alert');f.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:10px 16px;border-radius:8px;z-index:99;max-width:90vw';document.body.append(f)}f.textContent=m;f.hidden=false;clearTimeout(f._t);f._t=setTimeout(()=>f.hidden=true,6000)}
+function save(){
+  try{db.me?localStorage.setItem(MEKEY,db.me):localStorage.removeItem(MEKEY)}catch{}
+  const upsert={},del={},seen=new Set();let n=0;
+  for(const t of T){upsert[t]=[];del[t]=[];for(const x of db[t]){const k=t+':'+x.id;seen.add(k);if(snap[k]!==JSON.stringify(x)){upsert[t].push(x);n++}}}
+  for(const k in snap)if(!seen.has(k)){const i=k.indexOf(':');del[k.slice(0,i)].push(k.slice(i+1));n++}
+  snapshot();
+  if(!n)return saving;
+  return saving=saving.then(()=>api({upsert,del})).then(r=>{if(!r.ok)throw new Error(r.status===409?'dup':'HTTP '+r.status);return true})
+    .catch(e=>{flash(e.message==='dup'?'อีเมลนี้มีบัญชีอยู่แล้ว':'บันทึกไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองใหม่');refresh(true);return false});
+}
+async function refresh(force){
+  if(!db)return;await saving;
+  if(!force&&($('dlg').open||location.hash==='#new'||document.activeElement?.matches?.('input,select,textarea')))return;
+  try{const d=await fetchAll();d.me=db.me;db=d;db.tasks.forEach(t=>RK.forEach(r=>t[r]??=[]));snapshot();route()}catch{}
+}
 
 const $=id=>document.getElementById(id);
 const app=$('app');
@@ -319,9 +338,12 @@ function pageAuth(mode){
     const email=$('aEmail').value.trim().toLowerCase(),pw=$('aPw').value;if(pw.length<8)return err('รหัสผ่านต้องมีอย่างน้อย 8 ตัว');
     const h=await hash(pw);
     if(mode==='reg'){if(db.users.some(u=>u.email===email))return err('อีเมลนี้มีบัญชีอยู่แล้ว');
-      const u={id:'u'+uid(),name:$('aName').value.trim()||email,email,role:$('aRole').value,pw:h};db.users.push(u);db.me=u.id}
-    else{const u=db.users.find(u=>u.email===email);if(!u||u.pw!==h)return err('อีเมลหรือรหัสผ่านไม่ถูกต้อง');db.me=u.id}
-    save();location.hash='mine';route()};
+      const u={id:'u'+uid(),name:$('aName').value.trim()||email,email,role:$('aRole').value,pw:h};db.users.push(u);db.me=u.id;
+      if(!await save()){db.me=null;return err('สมัครไม่สำเร็จ กรุณาลองใหม่')}delete u.pw;snapshot()}
+    else{let r;try{r=await api({login:{email,pw:h}})}catch{return err('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่')}
+      if(r.status===401)return err('อีเมลหรือรหัสผ่านไม่ถูกต้อง');if(!r.ok)return err('เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่');
+      const {user:u}=await r.json();if(!db.users.some(x=>x.id===u.id)){db.users.push(u);snapshot()}db.me=u.id;save()}
+    location.hash='mine';route()};
 }
 
 function route(){
@@ -332,10 +354,20 @@ function route(){
   window.scrollTo(0,0);
 }
 async function start(){
-  db=load();
-  if(!db||!db.users){db=empty();save()}
-  else db.tasks.forEach(t=>RK.forEach(r=>t[r]??=[]));
-  addEventListener('hashchange',route);route();
+  app.innerHTML='<div class="empty">กำลังโหลดข้อมูล…</div>';
+  let d;
+  try{d=await fetchAll()}catch{app.innerHTML='<div class="empty">โหลดข้อมูลไม่สำเร็จ <button class="btn red" id="retry">ลองใหม่</button></div>';$('retry').onclick=start;return}
+  let me=null;try{me=localStorage.getItem(MEKEY)}catch{}
+  const old=loadOld();
+  db={...d,me};snapshot();
+  // First run after the move to Neon: upload what this browser had saved, if the server is still empty.
+  if(!d.users.length&&old?.users?.length){db={users:old.users,projects:old.projects||[],tasks:old.tasks||[],me:me||old.me||null};await save();db.users.forEach(u=>delete u.pw);snapshot()}
+  else if(!me&&old?.me&&d.users.some(u=>u.id===old.me))db.me=old.me;
+  db.tasks.forEach(t=>RK.forEach(r=>t[r]??=[]));
+  addEventListener('hashchange',route);
+  addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh()});
+  setInterval(()=>{if(document.visibilityState==='visible')refresh()},60000);
+  route();
 }
 addEventListener('claude:export',e=>e.detail.setRows('#app',db.tasks.map(t=>({'งาน':t.title,'โปรเจกต์':pname(t.project),'เริ่ม':t.start,'เดดไลน์':t.deadline,'สถานะ':ST[t.status],'ความคืบหน้า':t.progress+'%','Dev':t.dev.map(uname).join(', '),'PM':t.pm.map(uname).join(', '),'BA':t.ba.map(uname).join(', '),'ภายนอก':t.ext.map(uname).join(', ')}))));
 start();
