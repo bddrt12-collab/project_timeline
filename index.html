@@ -157,7 +157,7 @@ function save(){
   for(const k in snap)if(!seen.has(k)){const i=k.indexOf(':');del[k.slice(0,i)].push(k.slice(i+1));n++}
   snapshot();
   if(!n)return saving;
-  return saving=saving.then(()=>api({upsert,del})).then(r=>{if(!r.ok)throw new Error(r.status===409?'dup':'HTTP '+r.status);return true})
+  return saving=saving.then(()=>api({actor:db.me,upsert,del})).then(r=>{if(!r.ok)throw new Error(r.status===409?'dup':'HTTP '+r.status);return true})
     .catch(e=>{flash(e.message==='dup'?'อีเมลนี้มีบัญชีอยู่แล้ว':'บันทึกไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองใหม่');refresh(true);return false});
 }
 async function refresh(force){
@@ -182,9 +182,9 @@ const fmtDT=s=>{const d=new Date(s);return d.getDate()+' '+TH[d.getMonth()]+' '+
 
 function shell(active,body){
   const u=user();
-  const L=[['mine','งานของฉัน'],['all','งานทั้งหมด'],['timeline','ไทม์ไลน์'],['trash','งานที่ลบ']];
+  const L=[['mine','งานของฉัน'],['all','งานทั้งหมด'],['timeline','ไทม์ไลน์'],['trash','งานที่ลบ'],...(u.role==='pm'?[['log','บันทึกกิจกรรม']]:[])];
   app.innerHTML=`<header><b>ไทม์ไลน์งานทีม</b><nav>${L.map(([h,t])=>`<a href="#${h}" class="${active===h?'on':''}">${t}</a>`).join('')}<a href="#new" class="new">+ สร้างงาน</a></nav><div class="me">${esc(u.name)} · ${ROLES[u.role]}<button id="out">ออกจากระบบ</button></div></header><main>${body}</main>`;
-  $('out').onclick=()=>{db.me=null;save();route()};
+  $('out').onclick=()=>{api({logout:{actor:db.me}}).catch(()=>{});db.me=null;save();route()};
 }
 
 function card(t){
@@ -368,11 +368,21 @@ function pageTrash(){
     db.tasks=db.tasks.filter(x=>x.id!==b.dataset.purge);save();pageTrash()});
 }
 
+// Activity log (PM only): who logged in and what they created, edited, finished, deleted or restored.
+async function pageLog(){
+  if(user().role!=='pm'){location.hash='mine';return}
+  shell('log',`<div class="top"><div><h1>บันทึกกิจกรรม</h1><p class="sub">ใครเข้ามาทำอะไรในเว็บ ล่าสุดอยู่บนสุด (200 รายการ) อัปเดตเองทุก 1 นาที</p></div></div><div id="logList" class="empty">กำลังโหลด…</div>`);
+  let r;try{const x=await fetch('/api/data?log=1',{cache:'no-store'});if(!x.ok)throw 0;r=await x.json()}catch{if($('logList'))$('logList').textContent='โหลดบันทึกไม่สำเร็จ';return}
+  const el=$('logList');if(!el)return;
+  if(!r.log.length){el.textContent='ยังไม่มีกิจกรรม';return}
+  el.className='';el.innerHTML=`<ul style="list-style:none;padding:0;margin:0">${r.log.map(e=>`<li style="padding:10px 0;border-bottom:1px solid #e5e7eb;display:flex;gap:12px"><span style="color:#667085;white-space:nowrap;min-width:7.5em">${fmtDT(e.at)}</span><span>${esc(e.text)}</span></li>`).join('')}</ul>`;
+}
+
 function route(){
   if($('dlg').open)$('dlg').close();
   if(!db.me||!user())return pageAuth('login');
   const h=location.hash.slice(1);
-  ({all:pageAll,new:pageNew,timeline:pageTimeline,trash:pageTrash}[h]||pageMine)();
+  ({all:pageAll,new:pageNew,timeline:pageTimeline,trash:pageTrash,log:pageLog}[h]||pageMine)();
   window.scrollTo(0,0);
 }
 async function start(){
