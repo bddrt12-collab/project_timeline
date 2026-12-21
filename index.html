@@ -171,7 +171,12 @@ const mine=t=>RK.some(r=>t[r].includes(db.me));
 const vis=t=>user().role!=='ext'||mine(t);
 const who=t=>RK.flatMap(r=>t[r]);
 const canEdit=t=>user().role==='pm'||mine(t);
-let view={q:'',proj:'',st:'',who:'',scale:'week',onlyMine:false};
+let view={q:'',proj:'',st:'',who:'',scale:'week',onlyMine:false,showDone:false};
+try{view.showDone=localStorage.getItem('team-timeline-showdone')==='1'}catch{}
+// Finished tasks are hidden unless the user ticks "show finished tasks".
+const shown=t=>view.showDone||t.status!=='done';
+const doneTog=()=>`<label class="tog"><input type="checkbox" id="showDone" ${view.showDone?'checked':''}>แสดงงานที่เสร็จแล้ว</label>`;
+function bindDoneTog(redraw){$('showDone').onchange=e=>{view.showDone=e.target.checked;try{localStorage.setItem('team-timeline-showdone',view.showDone?'1':'0')}catch{}redraw()}}
 
 function shell(active,body){
   const u=user();
@@ -195,11 +200,13 @@ function pageMine(){
   const my=db.tasks.filter(mine),t0=today();
   const late=my.filter(isLate),soon=my.filter(t=>!isLate(t)&&t.status!=='done'&&days(t0,parse(t.deadline))<=3);
   const doing=my.filter(t=>!late.includes(t)&&!soon.includes(t)&&t.status!=='done'),done=my.filter(t=>t.status==='done');
-  const G=[['เลยกำหนด',late],['ใกล้ถึงเดดไลน์ (ภายใน 3 วัน)',soon],['กำลังดำเนินการ',doing],['เสร็จแล้ว',done]];
+  const G=[['เลยกำหนด',late],['ใกล้ถึงเดดไลน์ (ภายใน 3 วัน)',soon],['กำลังดำเนินการ',doing],...(view.showDone?[['เสร็จแล้ว',done]]:[])];
   shell('mine',`<div class="top"><div><h1>งานของฉัน</h1><p class="sub">สวัสดีคุณ${esc(user().name)} นี่คืองานที่คุณรับผิดชอบอยู่</p></div><a class="btn red" href="#new" style="display:inline-flex;align-items:center;text-decoration:none">+ สร้างงาน</a></div>
   <div class="stats"><div><strong>${my.length}</strong><span>งานทั้งหมดของฉัน</span></div><div class="${late.length?'alarm':''}"><strong>${late.length}</strong><span>เลยกำหนด</span></div><div><strong>${soon.length}</strong><span>ใกล้ถึงเดดไลน์</span></div><div><strong>${done.length}</strong><span>เสร็จแล้ว</span></div></div>
-  ${my.length?G.filter(g=>g[1].length).map(([h,a])=>`<section class="group"><h3>${h} <small>${a.length} งาน</small></h3><div class="cards">${a.map(card).join('')}</div></section>`).join(''):'<div class="empty">ยังไม่มีงานที่คุณรับผิดชอบ ลองกด “+ สร้างงาน” ดูครับ</div>'}`);
-  bindCards();
+  <div class="gtools">${doneTog()}</div>
+  ${my.length?G.filter(g=>g[1].length).map(([h,a])=>`<section class="group"><h3>${h} <small>${a.length} งาน</small></h3><div class="cards">${a.map(card).join('')}</div></section>`).join(''):'<div class="empty">ยังไม่มีงานที่คุณรับผิดชอบ ลองกด “+ สร้างงาน” ดูครับ</div>'}
+  ${my.length&&!G.some(g=>g[1].length)?'<div class="empty">งานของคุณเสร็จหมดแล้ว ติ๊ก “แสดงงานที่เสร็จแล้ว” เพื่อดูย้อนหลัง</div>':''}`);
+  bindDoneTog(pageMine);bindCards();
 }
 
 function pageAll(){
@@ -207,10 +214,10 @@ function pageAll(){
   <div class="filters"><input id="fq" placeholder="ค้นหาชื่องาน" value="${esc(view.q)}" aria-label="ค้นหาชื่องาน">
   <select id="fp" aria-label="โปรเจกต์"><option value="">ทุกโปรเจกต์</option>${db.projects.map(p=>`<option value="${p.id}" ${view.proj===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
   <select id="fs" aria-label="สถานะ"><option value="">ทุกสถานะ</option>${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${view.st===k?'selected':''}>${v}</option>`).join('')}</select>
-  <select id="fw" aria-label="ผู้รับผิดชอบ"><option value="">ทุกคน</option>${db.users.map(u=>`<option value="${u.id}" ${view.who===u.id?'selected':''}>${esc(u.name)} (${ROLES[u.role]})</option>`).join('')}</select></div><div id="list"></div>`);
+  <select id="fw" aria-label="ผู้รับผิดชอบ"><option value="">ทุกคน</option>${db.users.map(u=>`<option value="${u.id}" ${view.who===u.id?'selected':''}>${esc(u.name)} (${ROLES[u.role]})</option>`).join('')}</select>${doneTog()}</div><div id="list"></div>`);
   const draw=()=>{
     const q=view.q.trim().toLowerCase();
-    const f=db.tasks.filter(t=>(!q||t.title.toLowerCase().includes(q))&&(!view.proj||t.project===view.proj)&&(!view.st||t.status===view.st)&&(!view.who||who(t).includes(view.who))&&vis(t));
+    const f=db.tasks.filter(t=>(!q||t.title.toLowerCase().includes(q))&&(!view.proj||t.project===view.proj)&&(!view.st||t.status===view.st)&&(!view.who||who(t).includes(view.who))&&vis(t)&&(shown(t)||view.st==='done'));
     const ps=db.projects.filter(p=>f.some(t=>t.project===p.id));
     $('list').innerHTML=ps.length?ps.map(p=>{const a=f.filter(t=>t.project===p.id).sort((x,y)=>x.deadline.localeCompare(y.deadline));const all=db.tasks.filter(t=>t.project===p.id);const pc=Math.round(all.reduce((s,t)=>s+t.progress,0)/all.length);
       return `<details class="proj" open><summary>${esc(p.name)} <small>${a.length} งาน · เสร็จรวม ${pc}%</small></summary><div class="cards" style="margin-top:10px">${a.map(card).join('')}</div></details>`}).join(''):`<div class="empty">${db.tasks.some(vis)?'ไม่พบงานตามตัวกรอง':'ยังไม่มีงาน ลองกด “+ สร้างงาน” ดูครับ'}</div>`;
@@ -220,6 +227,7 @@ function pageAll(){
   $('fp').onchange=e=>{view.proj=e.target.value;draw()};
   $('fs').onchange=e=>{view.st=e.target.value;draw()};
   $('fw').onchange=e=>{view.who=e.target.value;draw()};
+  bindDoneTog(draw);
   draw();
 }
 
@@ -265,13 +273,14 @@ function pageNew(){
 function pageTimeline(){
   shell('timeline',`<div class="top"><div><h1>ไทม์ไลน์งาน</h1><p class="sub">ส่วนทึบของแท่งคือความคืบหน้า เส้นแดงคือวันนี้</p></div></div>
   <div class="gtools"><div class="seg" role="group" aria-label="มุมมอง"><button id="sW" class="${view.scale==='week'?'on':''}">สัปดาห์</button><button id="sM" class="${view.scale==='month'?'on':''}">เดือน</button></div>
-  <label class="tog"><input type="checkbox" id="onlyMine" ${view.onlyMine?'checked':''}>แสดงเฉพาะงานของฉัน</label></div>
+  <label class="tog"><input type="checkbox" id="onlyMine" ${view.onlyMine?'checked':''}>แสดงเฉพาะงานของฉัน</label>${doneTog()}</div>
   <div id="psum" class="stats"></div><div class="gwrap scroll"><div id="gantt" class="gantt"></div></div>
   <div class="legend">${Object.entries(ST).map(([k,v])=>`<span style="--c:${COL[k]}">${v}</span>`).join('')}<span style="--c:var(--red)">เลยกำหนด</span></div>`);
   $('sW').onclick=()=>{view.scale='week';pageTimeline()};
   $('sM').onclick=()=>{view.scale='month';pageTimeline()};
   $('onlyMine').onchange=e=>{view.onlyMine=e.target.checked;pageTimeline()};
-  const ts=db.tasks.filter(t=>(!view.onlyMine||mine(t))&&vis(t));
+  bindDoneTog(pageTimeline);
+  const ts=db.tasks.filter(t=>(!view.onlyMine||mine(t))&&vis(t)&&shown(t));
   const ps=db.projects.filter(p=>ts.some(t=>t.project===p.id));
   $('psum').innerHTML=ps.map(p=>{const a=ts.filter(t=>t.project===p.id);const pc=Math.round(a.reduce((s,t)=>s+t.progress,0)/a.length);const l=a.filter(isLate).length;
     return `<div class="${l?'alarm':''}"><strong>${pc}%</strong><span>${esc(p.name)} · ${a.length} งาน${l?` · <b style="color:var(--red)">เลยกำหนด ${l}</b>`:''}</span></div>`}).join('')||'<div><span>ไม่มีงาน</span></div>';
