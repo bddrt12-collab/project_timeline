@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ไทม์ไลน์งานทีม</title>
-<meta name="claude:search" content="เว็บตัวอย่างสำหรับติดตามงานของทีม สมัครบัญชีและเข้าสู่ระบบ สร้างงานพร้อมชื่อโปรเจกต์ เดดไลน์ และผู้รับผิดชอบฝั่ง Dev, PM, BA และผู้เกี่ยวข้องภายนอก ดูงานของตัวเอง และดูไทม์ไลน์แบบ Gantt chart ที่บอกความคืบหน้าของแต่ละงาน คล้ายตัวจัดการโปรเจกต์หรือบอร์ดติดตามงาน">
+<meta name="claude:search" content="เว็บสำหรับติดตามงานของทีม สมัครบัญชีและเข้าสู่ระบบ สร้างงานพร้อมชื่อโปรเจกต์ เดดไลน์ และผู้รับผิดชอบฝั่ง Dev, PM, BA และผู้เกี่ยวข้องภายนอก ดูงานของตัวเอง และดูไทม์ไลน์แบบ Gantt chart ที่บอกความคืบหน้าของแต่ละงาน คล้ายตัวจัดการโปรเจกต์หรือบอร์ดติดตามงาน">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -71,21 +71,13 @@ form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px)
 .pick label{flex-direction:row;align-items:center;gap:6px;font-weight:400;border:1px solid var(--line);border-radius:999px;padding:6px 12px;min-height:40px;cursor:pointer}
 .pick input{min-height:auto;width:18px;height:18px}
 .err{color:var(--red);font-weight:600;min-height:1.5em;margin:0}
-.auth{min-height:100%;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
-.auth .art{background:#0b0c0d;color:#fff;padding:48px max(24px,5vw);display:flex;flex-direction:column;justify-content:center;gap:24px}
-.auth .art h1{font-size:clamp(34px,5vw,52px);line-height:1.05}
-.auth .art p{color:#cfd5da;max-width:40ch;margin:0}
-.mini{display:grid;gap:10px;max-width:520px}
-.mini div{display:grid;grid-template-columns:7em 1fr;gap:10px;align-items:center;font-size:14px;color:#cfd5da}
-.mini span{height:14px;border-radius:3px;position:relative;overflow:hidden;background:#2a2f34}
-.mini span i{position:absolute;top:0;bottom:0;border-radius:3px}
-.auth .box{padding:48px max(24px,5vw);display:flex;flex-direction:column;justify-content:center;background:var(--panel)}
-.auth form{display:grid;gap:14px;max-width:400px}
-.tabs{display:flex;gap:4px;margin-bottom:18px;background:var(--bg);border-radius:10px;padding:4px;max-width:400px}
+.auth{min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:var(--panel);padding:24px 16px}
+.auth .box{width:100%;max-width:440px;background:var(--bg);border-radius:14px;padding:32px clamp(20px,5vw,36px);box-shadow:0 10px 40px #0002}
+.auth .brand{font-size:clamp(28px,5vw,36px);margin-bottom:20px}
+.auth form{display:grid;gap:14px}
+.tabs{display:flex;gap:4px;margin-bottom:18px;background:var(--panel);border-radius:10px;padding:4px}
 .tabs button{flex:1;border:0;background:none;min-height:44px;border-radius:8px;font-weight:600}
 .tabs button.on{background:var(--ink);color:var(--bg)}
-.hint{font-size:14px;color:var(--mute);max-width:400px}
-@media(max-width:760px){.auth{grid-template-columns:1fr}.auth .art{padding-block:32px}}
 /* gantt */
 .gwrap{border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .gtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
@@ -129,7 +121,7 @@ input[type=range]{width:100%;accent-color:var(--prog)}
 <dialog id="dlg"><div class="in" id="dlgIn"></div></dialog>
 <script>
 {
-const KEY='team-timeline-demo-v1';
+const KEY='team-timeline-v1';
 const ST={todo:'ยังไม่เริ่ม',in_progress:'กำลังทำ',review:'รอตรวจ',done:'เสร็จแล้ว',blocked:'ติดปัญหา'};
 const ROLES={dev:'Dev',pm:'PM',ba:'BA',ext:'ภายนอก'},RK=Object.keys(ROLES);
 const COL={todo:'var(--todo)',in_progress:'var(--prog)',review:'var(--rev)',done:'var(--done)',blocked:'var(--red)'};
@@ -145,30 +137,7 @@ const fmt=s=>{const d=parse(s);return d.getDate()+' '+TH[d.getMonth()]};
 const uid=()=>Math.random().toString(36).slice(2,10);
 async function hash(p){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tt:'+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{return 'plain:'+p}}
 
-function seed(pw){
-  const t=today(),D=n=>ymd(add(t,n));
-  const users=[
-    {id:'u1',name:'ต้น',email:'ton@team.dev',role:'dev',pw},
-    {id:'u2',name:'แพร',email:'prae@team.dev',role:'dev',pw},
-    {id:'u3',name:'บอส',email:'boss@team.dev',role:'dev',pw},
-    {id:'u4',name:'มายด์',email:'mind@team.dev',role:'pm',pw},
-    {id:'u5',name:'เจ',email:'jay@team.dev',role:'pm',pw},
-    {id:'u6',name:'นิว',email:'new@team.dev',role:'ba',pw},
-    {id:'u7',name:'คุณเอ (ลูกค้า)',email:'a@client.co',role:'ext',pw}];
-  const projects=[{id:'p1',name:'แอปสั่งอาหาร'},{id:'p2',name:'เว็บบริษัทใหม่'},{id:'p3',name:'ระบบหลังบ้าน HR'}];
-  const T=(id,p,title,s,e,status,progress,dev,pm,ba=[],ext=[])=>({id,project:p,title,desc:'',start:D(s),deadline:D(e),status,progress,dev,pm,ba,ext});
-  const tasks=[
-    T('t1','p1','ออกแบบหน้าเมนูอาหาร',-14,-4,'done',100,['u2'],['u4']),
-    T('t2','p1','API ตะกร้าสินค้า',-8,3,'in_progress',60,['u1'],['u4'],['u6']),
-    T('t3','p1','เชื่อมระบบชำระเงิน',-2,12,'todo',0,['u1','u3'],['u4'],['u6'],['u7']),
-    T('t4','p1','ทดสอบก่อนขึ้นสโตร์',10,20,'todo',0,['u2'],['u4','u5'],[],['u7']),
-    T('t5','p2','เขียนเนื้อหาหน้าเกี่ยวกับเรา',-10,-1,'review',90,['u3'],['u5']),
-    T('t6','p2','หน้า Landing ใหม่',-6,5,'in_progress',35,['u2'],['u5']),
-    T('t7','p2','ย้ายโดเมนและ SSL',-5,-2,'blocked',40,['u1'],['u5']),
-    T('t8','p3','ฟอร์มลางาน',-3,9,'in_progress',20,['u3'],['u4'],['u6']),
-    T('t9','p3','รายงานเวลาเข้างาน',4,18,'todo',0,['u1'],['u4'])];
-  return{users,projects,tasks,me:'u1'};
-}
+const empty=()=>({users:[],projects:[],tasks:[],me:null});
 let db,mem=null;
 function load(){try{const s=localStorage.getItem(KEY);return s?JSON.parse(s):null}catch{return mem}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{mem=db}}
@@ -188,9 +157,8 @@ let view={q:'',proj:'',st:'',who:'',scale:'week',onlyMine:false};
 function shell(active,body){
   const u=user();
   const L=[['mine','งานของฉัน'],['all','งานทั้งหมด'],['timeline','ไทม์ไลน์']];
-  app.innerHTML=`<header><b>ไทม์ไลน์งานทีม</b><nav>${L.map(([h,t])=>`<a href="#${h}" class="${active===h?'on':''}">${t}</a>`).join('')}<a href="#new" class="new">+ สร้างงาน</a></nav><div class="me">${esc(u.name)} · ${ROLES[u.role]}<button id="out">ออกจากระบบ</button></div></header><main>${body}<p class="note">เว็บตัวอย่าง: ข้อมูลเริ่มต้นเป็นข้อมูลสมมติ และทุกอย่างเก็บไว้ในเบราว์เซอร์นี้เท่านั้น <button class="btn ghost" id="reset" style="min-height:36px;margin-left:8px">ล้างข้อมูลกลับเป็นตัวอย่าง</button></p></main>`;
+  app.innerHTML=`<header><b>ไทม์ไลน์งานทีม</b><nav>${L.map(([h,t])=>`<a href="#${h}" class="${active===h?'on':''}">${t}</a>`).join('')}<a href="#new" class="new">+ สร้างงาน</a></nav><div class="me">${esc(u.name)} · ${ROLES[u.role]}<button id="out">ออกจากระบบ</button></div></header><main>${body}</main>`;
   $('out').onclick=()=>{db.me=null;save();route()};
-  $('reset').onclick=()=>{const me=db.me;db=seed(db.users[0].pw);db.me=me&&db.users.some(u=>u.id===me)?me:'u1';save();route()};
 }
 
 function card(t){
@@ -226,7 +194,7 @@ function pageAll(){
     const f=db.tasks.filter(t=>(!q||t.title.toLowerCase().includes(q))&&(!view.proj||t.project===view.proj)&&(!view.st||t.status===view.st)&&(!view.who||who(t).includes(view.who))&&vis(t));
     const ps=db.projects.filter(p=>f.some(t=>t.project===p.id));
     $('list').innerHTML=ps.length?ps.map(p=>{const a=f.filter(t=>t.project===p.id).sort((x,y)=>x.deadline.localeCompare(y.deadline));const all=db.tasks.filter(t=>t.project===p.id);const pc=Math.round(all.reduce((s,t)=>s+t.progress,0)/all.length);
-      return `<details class="proj" open><summary>${esc(p.name)} <small>${a.length} งาน · เสร็จรวม ${pc}%</small></summary><div class="cards" style="margin-top:10px">${a.map(card).join('')}</div></details>`}).join(''):'<div class="empty">ไม่พบงานตามตัวกรอง</div>';
+      return `<details class="proj" open><summary>${esc(p.name)} <small>${a.length} งาน · เสร็จรวม ${pc}%</small></summary><div class="cards" style="margin-top:10px">${a.map(card).join('')}</div></details>`}).join(''):`<div class="empty">${db.tasks.some(vis)?'ไม่พบงานตามตัวกรอง':'ยังไม่มีงาน ลองกด “+ สร้างงาน” ดูครับ'}</div>`;
     bindCards();
   };
   $('fq').oninput=e=>{view.q=e.target.value;draw()};
@@ -236,7 +204,7 @@ function pageAll(){
   draw();
 }
 
-function picks(name,role,sel){return `<div class="pick">${db.users.filter(u=>u.role===role).map(u=>`<label><input type="checkbox" name="${name}" value="${u.id}" ${sel.includes(u.id)?'checked':''}>${esc(u.name)}</label>`).join('')}</div>`}
+function picks(name,role,sel){const us=db.users.filter(u=>u.role===role);if(!us.length)return '<p class="sub" style="margin:0">ยังไม่มีผู้ใช้บทบาทนี้ในระบบ</p>';return `<div class="pick">${us.map(u=>`<label><input type="checkbox" name="${name}" value="${u.id}" ${sel.includes(u.id)?'checked':''}>${esc(u.name)}</label>`).join('')}</div>`}
 
 function pageNew(){
   const t0=today(),me=user();
@@ -244,7 +212,7 @@ function pageNew(){
   <form class="f" id="nf">
    <label class="full">ชื่องาน<input id="nTitle" required placeholder="เช่น ทำหน้าเข้าสู่ระบบ"></label>
    <label>ชื่อโปรเจกต์<select id="nProj">${db.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}<option value="__new">+ เพิ่มโปรเจกต์ใหม่…</option></select></label>
-   <label id="npWrap" hidden>ชื่อโปรเจกต์ใหม่<input id="nNewProj" placeholder="พิมพ์ชื่อโปรเจกต์"></label>
+   <label id="npWrap" ${db.projects.length?'hidden':''}>ชื่อโปรเจกต์ใหม่<input id="nNewProj" placeholder="พิมพ์ชื่อโปรเจกต์"></label>
    <label>วันเริ่ม<input type="date" id="nStart" value="${ymd(t0)}" required></label>
    <label>เดดไลน์<input type="date" id="nDead" value="${ymd(add(t0,7))}" required></label>
    <label>สถานะ<select id="nSt">${Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
@@ -339,17 +307,13 @@ function openTask(id){
 }
 
 function pageAuth(mode){
-  const t=today();
-  const demo=[['ออกแบบหน้าเมนู',4,30,100,'var(--done)'],['API ตะกร้า',22,40,60,'var(--prog)'],['ระบบชำระเงิน',40,38,10,'var(--todo)'],['ย้ายโดเมน',16,18,40,'var(--red)']];
-  app.innerHTML=`<div class="auth" style="min-height:100vh"><section class="art"><h1>รู้ทันทีว่างานไหนถึงไหนแล้ว</h1><p>สร้างงาน มอบหมาย Dev และ PM จัดกลุ่มตามโปรเจกต์ แล้วดูทุกงานวิ่งบนไทม์ไลน์เดียว</p>
-  <div class="mini">${demo.map(([n,l,w,p,c])=>`<div>${n}<span><i style="left:${l}%;width:${w}%;background:color-mix(in srgb,${c} 30%,transparent)"></i><i style="left:${l}%;width:${w*p/100}%;background:${c}"></i></span></div>`).join('')}</div></section>
-  <section class="box"><div class="tabs"><button id="tL" class="${mode==='login'?'on':''}">เข้าสู่ระบบ</button><button id="tR" class="${mode==='reg'?'on':''}">สมัครบัญชี</button></div>
+  app.innerHTML=`<div class="auth"><section class="box"><h1 class="brand">ไทม์ไลน์งานทีม</h1><div class="tabs"><button id="tL" class="${mode==='login'?'on':''}">เข้าสู่ระบบ</button><button id="tR" class="${mode==='reg'?'on':''}">สมัครบัญชี</button></div>
   <form id="af">${mode==='reg'?`<div class="f" style="display:grid;gap:14px"><label>ชื่อที่แสดง<input id="aName" required autocomplete="name"></label>`:'<div class="f" style="display:grid;gap:14px">'}
-  <label>อีเมล<input id="aEmail" type="email" required autocomplete="email" value="${mode==='login'?'ton@team.dev':''}"></label>
+  <label>อีเมล<input id="aEmail" type="email" required autocomplete="email"></label>
   <label>รหัสผ่าน<input id="aPw" type="password" required minlength="8" autocomplete="${mode==='reg'?'new-password':'current-password'}"></label>
   ${mode==='reg'?`<label>บทบาท<select id="aRole">${RK.map(r=>`<option value="${r}">${ROLES[r]}</option>`).join('')}</select></label>`:''}
   <p class="err" id="aErr"></p><button class="btn red">${mode==='reg'?'สมัครและเข้าสู่ระบบ':'เข้าสู่ระบบ'}</button></div></form>
-  <p class="hint">บัญชีตัวอย่าง รหัสผ่าน demo1234: ton@team.dev (Dev), mind@team.dev (PM), new@team.dev (BA), a@client.co (ภายนอก)</p></section></div>`;
+  </section></div>`;
   $('tL').onclick=()=>pageAuth('login');$('tR').onclick=()=>pageAuth('reg');
   $('af').onsubmit=async e=>{e.preventDefault();const err=m=>$('aErr').textContent=m;
     const email=$('aEmail').value.trim().toLowerCase(),pw=$('aPw').value;if(pw.length<8)return err('รหัสผ่านต้องมีอย่างน้อย 8 ตัว');
@@ -369,8 +333,8 @@ function route(){
 }
 async function start(){
   db=load();
-  if(!db||!db.users){db=seed(await hash('demo1234'));save()}
-  else{db.tasks.forEach(t=>RK.forEach(r=>t[r]??=[]));const s=seed(db.users[0].pw);for(const u of s.users)if(!db.users.some(x=>x.email===u.email))db.users.push(u);save()}
+  if(!db||!db.users){db=empty();save()}
+  else db.tasks.forEach(t=>RK.forEach(r=>t[r]??=[]));
   addEventListener('hashchange',route);route();
 }
 addEventListener('claude:export',e=>e.detail.setRows('#app',db.tasks.map(t=>({'งาน':t.title,'โปรเจกต์':pname(t.project),'เริ่ม':t.start,'เดดไลน์':t.deadline,'สถานะ':ST[t.status],'ความคืบหน้า':t.progress+'%','Dev':t.dev.map(uname).join(', '),'PM':t.pm.map(uname).join(', '),'BA':t.ba.map(uname).join(', '),'ภายนอก':t.ext.map(uname).join(', ')}))));
