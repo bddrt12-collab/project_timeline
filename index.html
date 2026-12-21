@@ -145,7 +145,12 @@ function snapshot(){snap={};for(const t of T)for(const x of db[t])snap[t+':'+x.i
 async function fetchAll(){const r=await fetch('/api/data',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
 async function api(body){const r=await fetch('/api/data',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return r}
 function flash(m){let f=$('flash');if(!f){f=document.createElement('div');f.id='flash';f.setAttribute('role','alert');f.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:10px 16px;border-radius:8px;z-index:99;max-width:90vw';document.body.append(f)}f.textContent=m;f.hidden=false;clearTimeout(f._t);f._t=setTimeout(()=>f.hidden=true,6000)}
+// A task that becomes "done" (or is deleted by a PM) moves to the trash: it keeps its data
+// with deletedAt set, plus the status/progress it had, so it can be restored.
+function trash(t,prev){t.deletedAt=new Date().toISOString();t.prevStatus=prev?.status&&prev.status!=='done'?prev.status:'in_progress';t.prevProgress=prev&&prev.status!=='done'?prev.progress:t.progress}
+function autoTrash(){let n=0;for(const t of db.tasks)if(t.status==='done'&&!t.deletedAt){const o=snap['tasks:'+t.id];trash(t,o&&JSON.parse(o));n++}return n}
 function save(){
+  autoTrash();
   try{db.me?localStorage.setItem(MEKEY,db.me):localStorage.removeItem(MEKEY)}catch{}
   const upsert={},del={},seen=new Set();let n=0;
   for(const t of T){upsert[t]=[];del[t]=[];for(const x of db[t]){const k=t+':'+x.id;seen.add(k);if(snap[k]!==JSON.stringify(x)){upsert[t].push(x);n++}}}
@@ -171,16 +176,13 @@ const mine=t=>RK.some(r=>t[r].includes(db.me));
 const vis=t=>user().role!=='ext'||mine(t);
 const who=t=>RK.flatMap(r=>t[r]);
 const canEdit=t=>user().role==='pm'||mine(t);
-let view={q:'',proj:'',st:'',who:'',scale:'week',onlyMine:false,showDone:false};
-try{view.showDone=localStorage.getItem('team-timeline-showdone')==='1'}catch{}
-// Finished tasks are hidden unless the user ticks "show finished tasks".
-const shown=t=>view.showDone||t.status!=='done';
-const doneTog=()=>`<label class="tog"><input type="checkbox" id="showDone" ${view.showDone?'checked':''}>แสดงงานที่เสร็จแล้ว</label>`;
-function bindDoneTog(redraw){$('showDone').onchange=e=>{view.showDone=e.target.checked;try{localStorage.setItem('team-timeline-showdone',view.showDone?'1':'0')}catch{}redraw()}}
+let view={q:'',proj:'',st:'',who:'',scale:'week',onlyMine:false};
+const live=t=>!t.deletedAt;
+const fmtDT=s=>{const d=new Date(s);return d.getDate()+' '+TH[d.getMonth()]+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
 
 function shell(active,body){
   const u=user();
-  const L=[['mine','งานของฉัน'],['all','งานทั้งหมด'],['timeline','ไทม์ไลน์']];
+  const L=[['mine','งานของฉัน'],['all','งานทั้งหมด'],['timeline','ไทม์ไลน์'],['trash','งานที่ลบ']];
   app.innerHTML=`<header><b>ไทม์ไลน์งานทีม</b><nav>${L.map(([h,t])=>`<a href="#${h}" class="${active===h?'on':''}">${t}</a>`).join('')}<a href="#new" class="new">+ สร้างงาน</a></nav><div class="me">${esc(u.name)} · ${ROLES[u.role]}<button id="out">ออกจากระบบ</button></div></header><main>${body}</main>`;
   $('out').onclick=()=>{db.me=null;save();route()};
 }
@@ -197,16 +199,15 @@ function card(t){
 function bindCards(){app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openTask(b.dataset.open))}
 
 function pageMine(){
-  const my=db.tasks.filter(mine),t0=today();
+  const mineAll=db.tasks.filter(mine),my=mineAll.filter(live),t0=today();
   const late=my.filter(isLate),soon=my.filter(t=>!isLate(t)&&t.status!=='done'&&days(t0,parse(t.deadline))<=3);
-  const doing=my.filter(t=>!late.includes(t)&&!soon.includes(t)&&t.status!=='done'),done=my.filter(t=>t.status==='done');
-  const G=[['เลยกำหนด',late],['ใกล้ถึงเดดไลน์ (ภายใน 3 วัน)',soon],['กำลังดำเนินการ',doing],...(view.showDone?[['เสร็จแล้ว',done]]:[])];
+  const doing=my.filter(t=>!late.includes(t)&&!soon.includes(t)&&t.status!=='done'),done=mineAll.filter(t=>t.deletedAt);
+  const G=[['เลยกำหนด',late],['ใกล้ถึงเดดไลน์ (ภายใน 3 วัน)',soon],['กำลังดำเนินการ',doing]];
   shell('mine',`<div class="top"><div><h1>งานของฉัน</h1><p class="sub">สวัสดีคุณ${esc(user().name)} นี่คืองานที่คุณรับผิดชอบอยู่</p></div><a class="btn red" href="#new" style="display:inline-flex;align-items:center;text-decoration:none">+ สร้างงาน</a></div>
-  <div class="stats"><div><strong>${my.length}</strong><span>งานทั้งหมดของฉัน</span></div><div class="${late.length?'alarm':''}"><strong>${late.length}</strong><span>เลยกำหนด</span></div><div><strong>${soon.length}</strong><span>ใกล้ถึงเดดไลน์</span></div><div><strong>${done.length}</strong><span>เสร็จแล้ว</span></div></div>
-  <div class="gtools">${doneTog()}</div>
-  ${my.length?G.filter(g=>g[1].length).map(([h,a])=>`<section class="group"><h3>${h} <small>${a.length} งาน</small></h3><div class="cards">${a.map(card).join('')}</div></section>`).join(''):'<div class="empty">ยังไม่มีงานที่คุณรับผิดชอบ ลองกด “+ สร้างงาน” ดูครับ</div>'}
-  ${my.length&&!G.some(g=>g[1].length)?'<div class="empty">งานของคุณเสร็จหมดแล้ว ติ๊ก “แสดงงานที่เสร็จแล้ว” เพื่อดูย้อนหลัง</div>':''}`);
-  bindDoneTog(pageMine);bindCards();
+  <div class="stats"><div><strong>${my.length}</strong><span>งานทั้งหมดของฉัน</span></div><div class="${late.length?'alarm':''}"><strong>${late.length}</strong><span>เลยกำหนด</span></div><div><strong>${soon.length}</strong><span>ใกล้ถึงเดดไลน์</span></div><div><strong>${done.length}</strong><span>เสร็จแล้ว / อยู่ในงานที่ลบ</span></div></div>
+  ${G.some(g=>g[1].length)?G.filter(g=>g[1].length).map(([h,a])=>`<section class="group"><h3>${h} <small>${a.length} งาน</small></h3><div class="cards">${a.map(card).join('')}</div></section>`).join(''):done.length?'':'<div class="empty">ยังไม่มีงานที่คุณรับผิดชอบ ลองกด “+ สร้างงาน” ดูครับ</div>'}
+  ${done.length&&!G.some(g=>g[1].length)?'<div class="empty">งานของคุณเสร็จหมดแล้ว ดูย้อนหลังได้ที่ “งานที่ลบ”</div>':''}`);
+  bindCards();
 }
 
 function pageAll(){
@@ -214,12 +215,12 @@ function pageAll(){
   <div class="filters"><input id="fq" placeholder="ค้นหาชื่องาน" value="${esc(view.q)}" aria-label="ค้นหาชื่องาน">
   <select id="fp" aria-label="โปรเจกต์"><option value="">ทุกโปรเจกต์</option>${db.projects.map(p=>`<option value="${p.id}" ${view.proj===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
   <select id="fs" aria-label="สถานะ"><option value="">ทุกสถานะ</option>${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${view.st===k?'selected':''}>${v}</option>`).join('')}</select>
-  <select id="fw" aria-label="ผู้รับผิดชอบ"><option value="">ทุกคน</option>${db.users.map(u=>`<option value="${u.id}" ${view.who===u.id?'selected':''}>${esc(u.name)} (${ROLES[u.role]})</option>`).join('')}</select>${doneTog()}</div><div id="list"></div>`);
+  <select id="fw" aria-label="ผู้รับผิดชอบ"><option value="">ทุกคน</option>${db.users.map(u=>`<option value="${u.id}" ${view.who===u.id?'selected':''}>${esc(u.name)} (${ROLES[u.role]})</option>`).join('')}</select></div><div id="list"></div>`);
   const draw=()=>{
     const q=view.q.trim().toLowerCase();
-    const f=db.tasks.filter(t=>(!q||t.title.toLowerCase().includes(q))&&(!view.proj||t.project===view.proj)&&(!view.st||t.status===view.st)&&(!view.who||who(t).includes(view.who))&&vis(t)&&(shown(t)||view.st==='done'));
+    const f=db.tasks.filter(t=>(!q||t.title.toLowerCase().includes(q))&&(!view.proj||t.project===view.proj)&&(!view.st||t.status===view.st)&&(!view.who||who(t).includes(view.who))&&vis(t)&&live(t));
     const ps=db.projects.filter(p=>f.some(t=>t.project===p.id));
-    $('list').innerHTML=ps.length?ps.map(p=>{const a=f.filter(t=>t.project===p.id).sort((x,y)=>x.deadline.localeCompare(y.deadline));const all=db.tasks.filter(t=>t.project===p.id);const pc=Math.round(all.reduce((s,t)=>s+t.progress,0)/all.length);
+    $('list').innerHTML=ps.length?ps.map(p=>{const a=f.filter(t=>t.project===p.id).sort((x,y)=>x.deadline.localeCompare(y.deadline));const all=db.tasks.filter(t=>t.project===p.id&&live(t));const pc=Math.round(all.reduce((s,t)=>s+t.progress,0)/all.length);
       return `<details class="proj" open><summary>${esc(p.name)} <small>${a.length} งาน · เสร็จรวม ${pc}%</small></summary><div class="cards" style="margin-top:10px">${a.map(card).join('')}</div></details>`}).join(''):`<div class="empty">${db.tasks.some(vis)?'ไม่พบงานตามตัวกรอง':'ยังไม่มีงาน ลองกด “+ สร้างงาน” ดูครับ'}</div>`;
     bindCards();
   };
@@ -227,7 +228,6 @@ function pageAll(){
   $('fp').onchange=e=>{view.proj=e.target.value;draw()};
   $('fs').onchange=e=>{view.st=e.target.value;draw()};
   $('fw').onchange=e=>{view.who=e.target.value;draw()};
-  bindDoneTog(draw);
   draw();
 }
 
@@ -273,14 +273,13 @@ function pageNew(){
 function pageTimeline(){
   shell('timeline',`<div class="top"><div><h1>ไทม์ไลน์งาน</h1><p class="sub">ส่วนทึบของแท่งคือความคืบหน้า เส้นแดงคือวันนี้</p></div></div>
   <div class="gtools"><div class="seg" role="group" aria-label="มุมมอง"><button id="sW" class="${view.scale==='week'?'on':''}">สัปดาห์</button><button id="sM" class="${view.scale==='month'?'on':''}">เดือน</button></div>
-  <label class="tog"><input type="checkbox" id="onlyMine" ${view.onlyMine?'checked':''}>แสดงเฉพาะงานของฉัน</label>${doneTog()}</div>
+  <label class="tog"><input type="checkbox" id="onlyMine" ${view.onlyMine?'checked':''}>แสดงเฉพาะงานของฉัน</label></div>
   <div id="psum" class="stats"></div><div class="gwrap scroll"><div id="gantt" class="gantt"></div></div>
   <div class="legend">${Object.entries(ST).map(([k,v])=>`<span style="--c:${COL[k]}">${v}</span>`).join('')}<span style="--c:var(--red)">เลยกำหนด</span></div>`);
   $('sW').onclick=()=>{view.scale='week';pageTimeline()};
   $('sM').onclick=()=>{view.scale='month';pageTimeline()};
   $('onlyMine').onchange=e=>{view.onlyMine=e.target.checked;pageTimeline()};
-  bindDoneTog(pageTimeline);
-  const ts=db.tasks.filter(t=>(!view.onlyMine||mine(t))&&vis(t)&&shown(t));
+  const ts=db.tasks.filter(t=>(!view.onlyMine||mine(t))&&vis(t)&&live(t));
   const ps=db.projects.filter(p=>ts.some(t=>t.project===p.id));
   $('psum').innerHTML=ps.map(p=>{const a=ts.filter(t=>t.project===p.id);const pc=Math.round(a.reduce((s,t)=>s+t.progress,0)/a.length);const l=a.filter(isLate).length;
     return `<div class="${l?'alarm':''}"><strong>${pc}%</strong><span>${esc(p.name)} · ${a.length} งาน${l?` · <b style="color:var(--red)">เลยกำหนด ${l}</b>`:''}</span></div>`}).join('')||'<div><span>ไม่มีงาน</span></div>';
@@ -322,14 +321,14 @@ function openTask(id){
    <label>สถานะ<select id="eSt">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${t.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
    <label>ความคืบหน้า <span id="ePv">${t.progress}%</span><input type="range" id="ePr" min="0" max="100" step="5" value="${t.progress}"></label>
    ${isPM?`<label>เดดไลน์<input type="date" id="eDead" value="${t.deadline}"></label>`:''}
-   <div class="acts">${isPM?'<button type="button" class="btn ghost" id="eDel" style="color:var(--red);margin-right:auto">ลบงาน</button>':''}<button type="button" class="btn ghost" id="eX">ปิด</button><button class="btn red">บันทึก</button></div></form>`
+   <div class="acts">${isPM?'<button type="button" class="btn ghost" id="eDel" style="color:var(--red);margin-right:auto">ย้ายไปงานที่ลบ</button>':''}<button type="button" class="btn ghost" id="eX">ปิด</button><button class="btn red">บันทึก</button></div></form>`
   :`<p class="sub">คุณดูงานนี้ได้ แต่แก้ไขได้เฉพาะผู้รับผิดชอบงานหรือ PM</p><div class="acts"><button class="btn ghost" id="eX">ปิด</button></div>`}`;
   dlg.showModal();
   $('eX').onclick=()=>dlg.close();
   if(!ed)return;
   $('ePr').oninput=e=>$('ePv').textContent=e.target.value+'%';
   $('eSt').onchange=e=>{if(e.target.value==='done'){$('ePr').value=100;$('ePv').textContent='100%'}};
-  if(isPM)$('eDel').onclick=e=>{if(e.target.dataset.sure){db.tasks=db.tasks.filter(x=>x!==t);save();dlg.close();route()}else{e.target.dataset.sure=1;e.target.textContent='กดอีกครั้งเพื่อยืนยันการลบ'}};
+  if(isPM)$('eDel').onclick=()=>{trash(t,t);save();dlg.close();route()};
   $('ef').onsubmit=e=>{e.preventDefault();t.status=$('eSt').value;t.progress=t.status==='done'?100:+$('ePr').value;
     if(isPM&&$('eDead').value&&$('eDead').value>=t.start)t.deadline=$('eDead').value;save();dlg.close();route()};
 }
@@ -355,11 +354,25 @@ function pageAuth(mode){
     location.hash='mine';route()};
 }
 
+function pageTrash(){
+  const ts=db.tasks.filter(t=>t.deletedAt&&vis(t)).sort((a,b)=>b.deletedAt.localeCompare(a.deletedAt)),isPM=user().role==='pm';
+  shell('trash',`<div class="top"><div><h1>งานที่ลบ</h1><p class="sub">งานที่เปลี่ยนเป็น “เสร็จแล้ว” จะถูกย้ายมาที่นี่อัตโนมัติ กด “กู้คืน” เพื่อนำกลับไปหน้าเดิม</p></div></div>
+  ${ts.length?`<div class="cards">${ts.map(t=>`<div class="card"><span class="t">${esc(t.title)}</span><span class="p">${esc(pname(t.project))}</span>
+   <span class="row"><span class="tag ${t.status}">${ST[t.status]}</span><span>ลบเมื่อ ${fmtDT(t.deletedAt)}</span></span>
+   <span class="row">เดดไลน์ ${fmt(t.deadline)} · ${who(t).map(uname).map(esc).join(', ')||'-'}</span>
+   <span class="row" style="gap:8px">${canEdit(t)?`<button class="btn ghost" data-restore="${t.id}">กู้คืน</button>`:''}${isPM?`<button class="btn ghost" style="color:var(--red)" data-purge="${t.id}">ลบถาวร</button>`:''}</span></div>`).join('')}</div>`
+  :'<div class="empty">ไม่มีงานที่ลบ</div>'}`);
+  app.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{const t=db.tasks.find(x=>x.id===b.dataset.restore);
+    t.status=t.prevStatus||'in_progress';t.progress=t.prevProgress??t.progress;delete t.deletedAt;delete t.prevStatus;delete t.prevProgress;save();pageTrash()});
+  app.querySelectorAll('[data-purge]').forEach(b=>b.onclick=()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='กดอีกครั้งเพื่อลบถาวร';return}
+    db.tasks=db.tasks.filter(x=>x.id!==b.dataset.purge);save();pageTrash()});
+}
+
 function route(){
   if($('dlg').open)$('dlg').close();
   if(!db.me||!user())return pageAuth('login');
   const h=location.hash.slice(1);
-  ({all:pageAll,new:pageNew,timeline:pageTimeline}[h]||pageMine)();
+  ({all:pageAll,new:pageNew,timeline:pageTimeline,trash:pageTrash}[h]||pageMine)();
   window.scrollTo(0,0);
 }
 async function start(){
@@ -373,6 +386,7 @@ async function start(){
   if(!d.users.length&&old?.users?.length){db={users:old.users,projects:old.projects||[],tasks:old.tasks||[],me:me||old.me||null};await save();db.users.forEach(u=>delete u.pw);snapshot()}
   else if(!me&&old?.me&&d.users.some(u=>u.id===old.me))db.me=old.me;
   db.tasks.forEach(t=>RK.forEach(r=>t[r]??=[]));
+  if(db.me&&autoTrash())save();
   addEventListener('hashchange',route);
   addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh()});
   setInterval(()=>{if(document.visibilityState==='visible')refresh()},60000);
